@@ -1,0 +1,93 @@
+name: Pack and publish NuGet
+
+# Every push to master and every PR builds and packs the library (no publish).
+# Pushing a tag like v3.2.1 packs that version and publishes it to nuget.org.
+# "Run workflow" in the Actions tab can also publish the csproj version on demand.
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to nuget.org
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # Tag v3.2.1 -> package version 3.2.1. Otherwise the <Version> in the csproj wins.
+      - name: Work out package version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "args=-p:Version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only the library is packed. The test hosts are an old net45 packages.config
+      # app and a netcoreapp2.1 stub, and the first one does not build on Linux.
+      - name: Pack
+        run: >
+          dotnet pack SmartConsole/SmartConsole.csproj
+          -c Release -o artifacts
+          -p:ContinuousIntegrationBuild=true
+          ${{ steps.version.outputs.args }}
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nupkg
+          path: artifacts/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # only used by NuGet trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: nupkg
+          path: artifacts
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # Preferred: trusted publishing. Set repo variable NUGET_USER to your nuget.org
+      # username and add a policy on nuget.org for this repo + nuget.yml. No stored key.
+      - name: NuGet login (trusted publishing)
+        id: login
+        if: vars.NUGET_USER != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      # Fallback: a NUGET_API_KEY repo secret (nuget.org keys now expire after 30 days).
+      - name: Push to nuget.org
+        env:
+          NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY || secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_KEY" ]; then
+            echo "::error::Set the NUGET_USER variable (trusted publishing) or the NUGET_API_KEY secret."
+            exit 1
+          fi
+          dotnet nuget push "artifacts/*.nupkg" \
+            --api-key "$NUGET_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
