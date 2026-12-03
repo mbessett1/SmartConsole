@@ -101,6 +101,9 @@ namespace Bessett.SmartConsole.Text
                 // Process each column's text for overflow
                 for (int colIndex = 0; colIndex < row.Length; colIndex++)
                 {
+                    if (colIndex > _columns.Count - 1)
+                        AddColumn("Column " + colIndex, row[colIndex]?.Length ?? 0);
+
                     int columnWidth = _columns[colIndex].Width;  // Retrieve the width from the column definition
                     var lines = SplitIntoLines(row[colIndex], columnWidth);
                     allColumnLines.Add(lines);
@@ -120,7 +123,7 @@ namespace Bessett.SmartConsole.Text
                     var lineToRender = new StringBuilder();
                     for (int colIndex = 0; colIndex < allColumnLines.Count; colIndex++)
                     {
-                        lineToRender.Append(FormatCell(allColumnLines[colIndex][lineIndex], _columns[colIndex].Width, _columns[colIndex].Alignment));
+                        lineToRender.Append(FormatCell(allColumnLines[colIndex][lineIndex], _columns[colIndex].Width, _columns[colIndex].Alignment)).Append(' ');
                     }
                     yield return lineToRender.ToString();
                 }
@@ -130,6 +133,14 @@ namespace Bessett.SmartConsole.Text
         private List<string> SplitIntoLines(string text, int maxWidth)
         {
             List<string> lines = new List<string>();
+
+            // an empty value still occupies one (blank) line, so the row is not dropped
+            if (string.IsNullOrEmpty(text) || maxWidth <= 0)
+            {
+                lines.Add(text ?? "");
+                return lines;
+            }
+
             int start = 0;
             while (start < text.Length)
             {
@@ -183,6 +194,18 @@ namespace Bessett.SmartConsole.Text
 
         public IEnumerable<string> RenderRows(IEnumerable<object> rows, bool includeHeaders = true)
         {
+            var first = rows.FirstOrDefault(r => r != null);
+
+            if (_columns.Count == 0 && first != null)
+            {
+                // no columns defined: autogenerate one per public property, sized to fit
+                foreach (var propertyInfo in first.GetType().GetProperties())
+                {
+                    var colSize = buildColumns(rows, first.GetType(), propertyInfo);
+                    AddColumn(propertyInfo.Name, Math.Max(colSize, propertyInfo.Name.Length), AlignmentType.Left, propertyInfo.Name);
+                }
+            }
+
             if (includeHeaders)
                 yield return HeaderText(includeHeaders);
 
@@ -195,7 +218,7 @@ namespace Bessett.SmartConsole.Text
                 for (int colIndex = 0; colIndex < _columns.Count; colIndex++)
                 {
                     var column = _columns[colIndex];
-                    var propertyValue = row.GetType().GetProperty(column.PropertyName)?.GetValue(row, null)?.ToString() ?? "";
+                    var propertyValue = row?.GetType().GetProperty(column.PropertyName ?? column.Header)?.GetValue(row, null)?.ToString() ?? "";
 
                     int columnWidth = column.Width;
                     var lines = SplitIntoLines(propertyValue, columnWidth);
@@ -216,7 +239,7 @@ namespace Bessett.SmartConsole.Text
                     var lineToRender = new StringBuilder();
                     for (int colIndex = 0; colIndex < allColumnLines.Count; colIndex++)
                     {
-                        lineToRender.Append(FormatCell(allColumnLines[colIndex][lineIndex], _columns[colIndex].Width, _columns[colIndex].Alignment));
+                        lineToRender.Append(FormatCell(allColumnLines[colIndex][lineIndex], _columns[colIndex].Width, _columns[colIndex].Alignment)).Append(' ');
                     }
                     yield return lineToRender.ToString();
                 }
@@ -436,11 +459,14 @@ namespace Bessett.SmartConsole.Text
         {
             if (_columns.Count > 0) return;
 
-            var headers = (rowHeaders.Length > 0)
-                ? rowHeaders
-                : dataList.Select((C, i) => $"Col {i}").ToArray();
+            // one column per field (the widest row), not one per row
+            var columnCount = Math.Max(rowHeaders.Length, dataList.Select(r => r?.Length ?? 0).DefaultIfEmpty(0).Max());
 
-            _columns.AddRange(headers.Select(c => new TextColumn() { Header = c, Width = 1 }));
+            var headers = Enumerable.Range(0, columnCount)
+                .Select(i => i < rowHeaders.Length ? rowHeaders[i] : $"Col {i}");
+
+            // start at the header width so headers are not truncated
+            _columns.AddRange(headers.Select(c => new TextColumn() { Header = c, Width = Math.Max(1, Math.Min(c.Length, maxColumnWIdth)) }));
 
             ProfileColumns(dataList, maxColumnWIdth).ToArray();
         }
@@ -460,10 +486,14 @@ namespace Bessett.SmartConsole.Text
             foreach (var row in dataList)
             {
                 column = 0;
-                foreach (var col in row)
+                foreach (var col in row ?? new string[0])
                 {
-                    if (col.Length > _columns[column].Width)
-                        _columns[column].Width = col.Length > maxColumnWIdth ? maxColumnWIdth : col.Length;
+                    if (column > _columns.Count - 1)
+                        _columns.Add(new TextColumn() { Header = $"Col {column}", Width = 1 });
+
+                    var length = col?.Length ?? 0;
+                    if (length > _columns[column].Width)
+                        _columns[column].Width = length > maxColumnWIdth ? maxColumnWIdth : length;
                     column++;
                 }
 
