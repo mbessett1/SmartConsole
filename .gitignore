@@ -190,3 +190,22 @@ ModelManifest.xml
 /.vs/SmartConsole/v15/Server/sqlite3
 /.vs/SmartConsole/v16/Server/sqlite3/db.lock
 /.vs
+# Visual Studio cache (whole folder, not just parts of it)
+.vs/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# NuGet: built packages and local CLI copies
+*.nupkg
+*.snupkg
+nuget.exe
+NuGet.exe
+artifacts/
+
+# Never commit credentials or publishing notes with keys in them
+*.apikey
+nuget.config.user
+publish nuget package*.txt
