@@ -57,7 +57,10 @@ namespace Bessett.SmartConsole.Tasks
             do
             {
                 Console.Write(Prompt.Invoke());
-                { command = Console.ReadLine().Trim();}
+                command = Console.ReadLine()?.Trim();
+
+                // end of input (e.g. piped stdin, Ctrl+Z / Ctrl+D)
+                if (command == null) break;
 
                 if (   command.ToLower() == "quit"
                     || command.ToLower() == "q"

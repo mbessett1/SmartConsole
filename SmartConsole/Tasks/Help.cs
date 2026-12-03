@@ -15,7 +15,7 @@ namespace Bessett.SmartConsole.Tasks
 
         public string UsageText { get; set; } = $"Usage: {System.AppDomain.CurrentDomain.FriendlyName} <Task Name> [task options]\n";
 
-        public override void Start()
+        public override TaskResult StartTask()
         {
             var helpTask = TaskLibrary.GetTask(TaskName);
 
@@ -30,6 +30,7 @@ namespace Bessett.SmartConsole.Tasks
                     ShowTaskHelp();
                 }
             }
+            return TaskResult.Complete();
         }
 
         private void ShowTaskHelp()
