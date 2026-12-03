@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;net45</TargetFrameworks>
+    <TargetFrameworks>netstandard2.0</TargetFrameworks>
     <Version>3.2.0</Version>
     <Authors>M. Bessett</Authors>
     <Company>SmartCodeFx</Company>
@@ -10,7 +10,7 @@
     <RootNamespace>Bessett.SmartConsole</RootNamespace>
     <AssemblyVersion>3.2.0.0</AssemblyVersion>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <PackageReleaseNotes>Improved library targeting for multiple Frameworks, minimually Net Standard 2.0</PackageReleaseNotes>
+    <PackageReleaseNotes>Drop-in compatible with 3.1.0. Adds SmartConsoleOptions/StartShell(Async), async task support, opt-in TextTable word wrap and RenderAsTextTable, alphabetical help, and a shell fix for end of input.</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/mbessett1/SmartConsole.git</PackageProjectUrl>
     <Copyright>Copyright 2015, 2016, 2017, 2018, 2019</Copyright>
     <RepositoryType>Git</RepositoryType>
@@ -29,6 +29,15 @@
 
   <ItemGroup>
     <Folder Include="Properties\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SmartConsole.Tests" />
   </ItemGroup>
 
 </Project>

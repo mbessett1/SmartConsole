@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Bessett.SmartConsole.Text
@@ -28,6 +30,13 @@ namespace Bessett.SmartConsole.Text
 
         List<TextColumn> _columns = new List<TextColumn>();
 
+        /// <summary>
+        /// When true, values longer than their column wrap onto extra lines in every column.
+        /// When false (the default, as in 3.x), they are truncated unless the column's own
+        /// <see cref="TextColumn.UseWordwrap"/> is set.
+        /// </summary>
+        public bool UseWordwrap { get; set; }
+
         public TextTable AddColumn(TextColumn columnDef)
         {
             _columns.Add(columnDef);
@@ -35,7 +44,7 @@ namespace Bessett.SmartConsole.Text
         }
         public TextTable AddColumn(string headerName, string propertyName = null)
         {
-            return AddColumn(new TextColumn() {Header = headerName, Width = headerName.Length });
+            return AddColumn(new TextColumn() {Header = headerName, PropertyName=propertyName, Width = headerName.Length });
         }
 
         public TextTable AddColumn(string headerName, AlignmentType alignment = AlignmentType.Left, string propertyName = null)
@@ -45,14 +54,28 @@ namespace Bessett.SmartConsole.Text
 
         public TextTable AddColumn(string headerName, int width, AlignmentType alignment = AlignmentType.Left, string propertyName = null)
         {
-            return AddColumn(new TextColumn() { Header = headerName, Width = width, Alignment = alignment, PropertyName = propertyName });
+            return AddColumn(new TextColumn() { Header = headerName, Width = width, Alignment = alignment, PropertyName = propertyName ?? headerName });
           
         }
 
+        /// <summary>
+        /// 3.x signature, kept so assemblies compiled against 3.x keep working.
+        /// </summary>
         public string Render(IEnumerable<string[]> rows, bool includeHeaders = true)
+        {
+            // with no columns defined, 3.x rendered blank lines; columns are now generated from the data
+            return Render(rows, includeHeaders, 15);
+        }
+
+        public string Render(IEnumerable<string[]> rows, bool includeHeaders, int maxColumnWidth, params string[] headers)
         {
             var sb = new StringBuilder();
 
+            if (_columns.Count == 0 || headers.Length > 0)
+            {
+                GenColumns(rows, maxColumnWidth, headers);
+            }  
+            
             foreach (var row in RenderRows(rows, includeHeaders))
             {
                 sb.AppendLine(row);
@@ -71,7 +94,7 @@ namespace Bessett.SmartConsole.Text
             return sb.ToString();
         }
 
-        public IEnumerable<string> RenderRows(IEnumerable<string[]> rows, bool includeHeaders = true)
+        internal IEnumerable<string> RenderRowsOrig(IEnumerable<string[]> rows, bool includeHeaders = true)
         {
             if (includeHeaders)
                 yield return HeaderText(includeHeaders);
@@ -81,6 +104,102 @@ namespace Bessett.SmartConsole.Text
                 yield return RowText(row);
             }
         }
+        public IEnumerable<string> RenderRows(IEnumerable<string[]> rows, bool includeHeaders = true)
+        {
+            if (includeHeaders)
+                yield return HeaderText(includeHeaders);
+
+            foreach (var row in rows)
+            {
+                List<List<string>> allColumnLines = new List<List<string>>();
+                int maxLinesPerRow = 0;
+
+                // Process each column's text for overflow
+                for (int colIndex = 0; colIndex < row.Length; colIndex++)
+                {
+                    if (colIndex > _columns.Count - 1)
+                        AddColumn("Column " + colIndex, row[colIndex]?.Length ?? 0);
+
+                    int columnWidth = _columns[colIndex].Width;  // Retrieve the width from the column definition
+                    var lines = CellLines(row[colIndex], _columns[colIndex]);
+                    allColumnLines.Add(lines);
+                    maxLinesPerRow = Math.Max(maxLinesPerRow, lines.Count);
+                }
+
+                // Normalize the number of lines across all columns
+                foreach (var columnLines in allColumnLines)
+                {
+                    while (columnLines.Count < maxLinesPerRow)
+                        columnLines.Add("");  // Add empty string to ensure all columns have the same number of lines
+                }
+
+                // Combine and yield each line across all columns
+                for (int lineIndex = 0; lineIndex < maxLinesPerRow; lineIndex++)
+                {
+                    var lineToRender = new StringBuilder();
+                    for (int colIndex = 0; colIndex < allColumnLines.Count; colIndex++)
+                    {
+                        lineToRender.Append(FormatCell(allColumnLines[colIndex][lineIndex], _columns[colIndex].Width, _columns[colIndex].Alignment)).Append(' ');
+                    }
+                    yield return lineToRender.ToString();
+                }
+            }
+        }
+
+        private List<string> CellLines(string text, TextColumn column)
+        {
+            if (UseWordwrap || column.UseWordwrap)
+                return SplitIntoLines(text, column.Width);
+
+            // 3.x behavior: a single line, truncated to the column width
+            text = text ?? "";
+            return new List<string> { (column.Width > 0 && text.Length > column.Width) ? text.Substring(0, column.Width) : text };
+        }
+
+        private List<string> SplitIntoLines(string text, int maxWidth)
+        {
+            List<string> lines = new List<string>();
+
+            // an empty value still occupies one (blank) line, so the row is not dropped
+            if (string.IsNullOrEmpty(text) || maxWidth <= 0)
+            {
+                lines.Add(text ?? "");
+                return lines;
+            }
+
+            int start = 0;
+            while (start < text.Length)
+            {
+                int length = Math.Min(maxWidth, text.Length - start);
+                lines.Add(text.Substring(start, length));
+                start += length;
+            }
+            return lines;
+        }
+
+        private string FormatCell(string text, int width, AlignmentType alignment)
+        {
+            // Format text based on alignment: left, right, or center.
+            switch (alignment)
+            {
+                case AlignmentType.Left:
+                    return text.PadRight(width);
+                case AlignmentType.Right:
+                    return text.PadLeft(width);
+                case AlignmentType.Center:
+                    int padding = (width - text.Length) / 2;
+                    return text.PadLeft(text.Length + padding).PadRight(width);
+                default:
+                    return text.PadRight(width);
+            }
+        }
+
+        private string TextFieldNEW2(string value, int size, AlignmentType alignment)
+        {
+            // Assuming the TextField method handles text fitting and alignment properly
+            // Placeholder implementation for TextField
+            return value.PadRight(size).Substring(0, size);
+        }
 
         int buildColumns(IEnumerable<object> target, Type objType, PropertyInfo info)
         {
@@ -89,13 +208,80 @@ namespace Bessett.SmartConsole.Text
 
             foreach (var obj in target)
             {
-                var l = ((string) Convert.ChangeType(info.GetValue(obj), typeof(string))).Length;
-                result = (l > result) ? l : result;
+                if (obj != null && info.GetValue(obj) != null)
+                {
+                    //var l = ((string)Convert.ChangeType(info.GetValue(obj), typeof(string))).Length;
+                    var l= info.GetValue(obj).ToString().Length;
+                    result = (l > result) ? l : result;
+                }
             }
             return result + 1;
         }
 
         public IEnumerable<string> RenderRows(IEnumerable<object> rows, bool includeHeaders = true)
+        {
+            var first = rows.FirstOrDefault(r => r != null);
+
+            if (_columns.Count == 0 && first != null)
+            {
+                // no columns defined: autogenerate one per public property, sized to fit
+                foreach (var propertyInfo in first.GetType().GetProperties())
+                {
+                    var colSize = buildColumns(rows, first.GetType(), propertyInfo);
+                    AddColumn(propertyInfo.Name, Math.Max(colSize, propertyInfo.Name.Length), AlignmentType.Left, propertyInfo.Name);
+                }
+            }
+
+            // as in 3.x, an empty object list renders nothing (not even headers)
+            if (first == null)
+                yield break;
+
+            if (includeHeaders)
+                yield return HeaderText(includeHeaders);
+
+            foreach (var row in rows)
+            {
+                List<List<string>> allColumnLines = new List<List<string>>();
+                int maxLinesPerRow = 0;
+                var rowProperties = row?.GetType().GetProperties();
+
+                // Process each property in the row object for overflow
+                for (int colIndex = 0; colIndex < _columns.Count; colIndex++)
+                {
+                    var column = _columns[colIndex];
+                    // map by property name; if no property has that name, fall back to the
+                    // property in the same position, which is how 3.x mapped columns
+                    var property = row?.GetType().GetProperty(column.PropertyName ?? column.Header ?? "")
+                        ?? (rowProperties != null && colIndex < rowProperties.Length ? rowProperties[colIndex] : null);
+                    var propertyValue = property?.GetValue(row, null)?.ToString() ?? "";
+
+                    int columnWidth = column.Width;
+                    var lines = CellLines(propertyValue, column);
+                    allColumnLines.Add(lines);
+                    maxLinesPerRow = Math.Max(maxLinesPerRow, lines.Count);
+                }
+
+                // Normalize the number of lines across all columns
+                foreach (var columnLines in allColumnLines)
+                {
+                    while (columnLines.Count < maxLinesPerRow)
+                        columnLines.Add("");  // Add empty string to ensure all columns have the same number of lines
+                }
+
+                // Combine and yield each line across all columns
+                for (int lineIndex = 0; lineIndex < maxLinesPerRow; lineIndex++)
+                {
+                    var lineToRender = new StringBuilder();
+                    for (int colIndex = 0; colIndex < allColumnLines.Count; colIndex++)
+                    {
+                        lineToRender.Append(FormatCell(allColumnLines[colIndex][lineIndex], _columns[colIndex].Width, _columns[colIndex].Alignment)).Append(' ');
+                    }
+                    yield return lineToRender.ToString();
+                }
+            }
+        }
+
+        internal IEnumerable<string> RenderRowsOrig(IEnumerable<object> rows, bool includeHeaders = true)
         {
             Type rowType = null;
             PropertyInfo[] rowTypeProperties = null;
@@ -122,7 +308,7 @@ namespace Bessett.SmartConsole.Text
                 }
 
                 // get the values for the object
-                var values = rowTypeProperties.Select(p => p.GetValue(row).ToString()).ToArray();
+                var values = rowTypeProperties.Select(p => p.GetValue(row)?.ToString()).ToArray();
 
                 yield return RowText(values);
             }
@@ -137,17 +323,20 @@ namespace Bessett.SmartConsole.Text
                 result.AppendLine(FieldMarkers());
 
             return result.ToString();
-
         }
 
         public string RowText(params string[] values)
         {
             var sb = new StringBuilder();
 
-            int maxCol = (values.Length >= _columns.Count) ? _columns.Count : values.Length;
+            int maxCol = (_columns.Count>0 && values.Length >= _columns.Count) ? _columns.Count : values.Length;
 
             for (int i = 0; i < maxCol; i++)
             {
+                if (i > _columns.Count - 1)
+                {
+                    AddColumn("Column " + i, values[i].Length);
+                }
                 sb.Append(TextField(values[i], _columns[i].Width, _columns[i].Alignment));
             }
 
@@ -166,7 +355,7 @@ namespace Bessett.SmartConsole.Text
         {
             var result = new StringBuilder();
 
-            if (value.Length > size)
+            if (value?.Length > size)
                 value = value.Substring(0, size);
 
             switch (alignment)
@@ -180,8 +369,197 @@ namespace Bessett.SmartConsole.Text
                 case AlignmentType.Right:
                     return result.Append(' ', size).Append(value).ToString().Substring(value.Length, size) + delimiter;
                 default:
-                    return result.Append(value).Append(' ', size).ToString().Substring(0, size) + delimiter;
+                    return result.Append(value??"").Append(' ', size).ToString().Substring(0, size) + delimiter;
             }
+        }
+
+        string TextFieldOrig1(string value, int size, AlignmentType alignment = AlignmentType.Left, string delimiter = " ")
+        {
+            if (string.IsNullOrEmpty(value))
+                value = ""; // Handle null or empty strings
+
+            List<string> wrappedLines = WordWrap(value, size); // Wrap text into lines
+
+            StringBuilder formattedResult = new StringBuilder();
+
+            foreach (var line in wrappedLines)
+            {
+                // Apply alignment to each line
+                switch (alignment)
+                {
+                    case AlignmentType.Right:
+                        formattedResult.AppendLine(line.PadLeft(size));
+                        break;
+                    case AlignmentType.Center:
+                        int padding = (size - line.Length) / 2;
+                        formattedResult.AppendLine(line.PadLeft(line.Length + padding).PadRight(size));
+                        break;
+                    case AlignmentType.Left:
+                    default:
+                        formattedResult.AppendLine(line.PadRight(size));
+                        break;
+                }
+            }
+
+            return formattedResult.ToString().TrimEnd();
+        }
+
+        string TextFieldNew(string value, int size, AlignmentType alignment = AlignmentType.Left, string delimiter = " ")
+        {
+            var result = new StringBuilder();
+
+            // Ensure handling null or empty values
+            if (string.IsNullOrEmpty(value))
+            {
+                return result.Append(' ', size).ToString().Substring(0, size) + delimiter;
+            }
+
+            // Word wrapping logic
+            var words = value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            var currentLine = new StringBuilder();
+
+            foreach (var word in words)
+            {
+                if (currentLine.Length + word.Length + 1 > size) // Check if adding this word would exceed the width
+                {
+                    result.AppendLine(currentLine.ToString().PadRight(size)); // Finish the current line
+                    currentLine.Clear();
+                }
+
+                if (currentLine.Length > 0)
+                    currentLine.Append(" ");
+
+                currentLine.Append(word);
+            }
+
+            if (currentLine.Length > 0)
+                result.AppendLine(currentLine.ToString().PadRight(size)); // Add the last line
+
+            // Aligning the text as per the specified alignment
+            var lines = result.ToString().Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
+
+            result.Clear();
+            foreach (var line in lines)
+            {
+                switch (alignment)
+                {
+                    case AlignmentType.Center:
+                        int padding = (size - line.Trim().Length) / 2;
+                        result.AppendLine(line.Trim().PadLeft(padding + line.Trim().Length).PadRight(size));
+                        break;
+                    case AlignmentType.Right:
+                        result.AppendLine(line.Trim().PadLeft(size));
+                        break;
+                    default:
+                        result.AppendLine(line.PadRight(size));
+                        break;
+                }
+            }
+
+            return result.ToString().TrimEnd(); // Ensure we remove the last new line for the last row
+        }
+
+        List<string> WordWrap(string text, int maxLineLength)
+        {
+            List<string> lines = new List<string>();
+
+            if (string.IsNullOrEmpty(text))
+            {
+                lines.Add(""); // return an empty line for empty text
+                return lines;
+            }
+
+            int start = 0, end;
+            while ((end = start + maxLineLength) < text.Length)
+            {
+                while (text[end] != ' ' && end > start) end--;
+                if (end == start) end = start + maxLineLength; // If no spaces, force wrap
+
+                lines.Add(text.Substring(start, end - start).Trim());
+                start = end + 1;
+            }
+
+            if (start < text.Length)
+                lines.Add(text.Substring(start).Trim());
+
+            return lines;
+        }
+
+        /// <summary>
+        /// Enumerate through the data and find the longest string in each column
+        /// </summary>
+        /// <param name="dataList"></param>
+        /// <param name="maxColumnWIdth"></param>
+        internal void GenColumns(IEnumerable<string[]> dataList, int maxColumnWIdth = 15, params string[] rowHeaders)
+        {
+            if (_columns.Count > 0) return;
+
+            // one column per field (the widest row), not one per row
+            var columnCount = Math.Max(rowHeaders.Length, dataList.Select(r => r?.Length ?? 0).DefaultIfEmpty(0).Max());
+
+            var headers = Enumerable.Range(0, columnCount)
+                .Select(i => i < rowHeaders.Length ? rowHeaders[i] : $"Col {i}");
+
+            // start at the header width so headers are not truncated
+            _columns.AddRange(headers.Select(c => new TextColumn() { Header = c, Width = Math.Max(1, Math.Min(c.Length, maxColumnWIdth)) }));
+
+            ProfileColumns(dataList, maxColumnWIdth).ToArray();
+        }
+
+        /// <summary>
+        /// Enumerate through the data and caharacterize each column
+        /// </summary>
+        /// <param name="dataList"></param>
+        /// <param name="maxColumnWIdth"></param>
+        /// <param name="headerRow"></param>
+        /// <returns></returns>
+        internal IEnumerable<string[]> ProfileColumns(IEnumerable<string[]> dataList, int maxColumnWIdth = 15, int headerRow = -1)
+        {
+            var rowNumber = 0;
+            var column = 0;
+            // for each propery, find the longest length & add columns            
+            foreach (var row in dataList)
+            {
+                column = 0;
+                foreach (var col in row ?? new string[0])
+                {
+                    if (column > _columns.Count - 1)
+                        _columns.Add(new TextColumn() { Header = $"Col {column}", Width = 1 });
+
+                    var length = col?.Length ?? 0;
+                    if (length > _columns[column].Width)
+                        _columns[column].Width = length > maxColumnWIdth ? maxColumnWIdth : length;
+                    column++;
+                }
+
+                // return all rows except the header row
+                if (rowNumber != headerRow)
+                    yield return row;
+
+                rowNumber++;
+
+            }
+        }
+
+        /// <summary>
+        /// Enumerate through the data and find the longest string in each column
+        /// Specify the row to use as the header row (defalut is no header row)
+        /// The header row will be used to name the columns, and will be skipped in the data returned   
+        /// </summary>
+        /// <param name="dataList"></param>
+        /// <param name="maxColumnWIdth"></param>
+        internal IEnumerable<string[]> AutoColumns(IEnumerable<string[]> dataList, int maxColumnWIdth = 15, int headerRow = -1)
+        {
+            if (_columns.Count > 0) _columns.Clear();
+
+            var headers = (headerRow >= 0)  
+                ? dataList.ElementAt(headerRow)
+                : dataList.Select((C, i) => $"Col {i}").ToArray();
+
+            _columns.AddRange(headers.Select(c => new TextColumn() { Header = c, Width = 1 }));
+
+            return ProfileColumns(dataList, maxColumnWIdth);
+
         }
 
         public static class Extenions
@@ -235,16 +613,33 @@ namespace Bessett.SmartConsole.Text
                 }
             }
         }
-
-
     }
 
+    public static class TextTableExtensions
+    {
+        /// <summary>
+        /// Render a list of objects directly as a text table
+        /// </summary>
+        /// <param name="list"></param>
+        /// <returns></returns>
+        public static string RenderAsTextTable<T>(this IEnumerable<T> list)
+        where T : class, new()
+        {
+            var table = new TextTable();
+            return table.Render(list);
+        }
 
-
-
-
-
-
-
-
+        /// <summary>
+        /// Render a list of objects directly as a text table
+        /// </summary>
+        /// <param name="list"></param>
+        /// <returns></returns>
+        public static string RenderAsTextTable(this IEnumerable<string[]> list, int MaxColWidth = 15, params string[] headers)
+        //where T : class, IConvertible
+        {
+            var table = new TextTable() { UseWordwrap = true };
+            table.GenColumns(list, MaxColWidth, headers);
+            return table.Render(list);
+        }
+    }
 }
