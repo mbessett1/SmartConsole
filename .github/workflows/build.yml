@@ -41,6 +41,9 @@ jobs:
           --logger "trx;LogFileName=test-results.trx"
           --results-directory TestResults
 
+      - name: Drop-in compatibility with published 3.1.0
+        run: ./compat/check.sh 3.1.0
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4

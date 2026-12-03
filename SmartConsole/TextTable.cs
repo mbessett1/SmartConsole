@@ -63,6 +63,7 @@ namespace Bessett.SmartConsole.Text
         /// </summary>
         public string Render(IEnumerable<string[]> rows, bool includeHeaders = true)
         {
+            // with no columns defined, 3.x rendered blank lines; columns are now generated from the data
             return Render(rows, includeHeaders, 15);
         }
 
@@ -207,7 +208,7 @@ namespace Bessett.SmartConsole.Text
 
             foreach (var obj in target)
             {
-                if (info.GetValue(obj) != null)
+                if (obj != null && info.GetValue(obj) != null)
                 {
                     //var l = ((string)Convert.ChangeType(info.GetValue(obj), typeof(string))).Length;
                     var l= info.GetValue(obj).ToString().Length;

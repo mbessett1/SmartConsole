@@ -67,7 +67,7 @@ namespace Bessett.SmartConsole.Tasks
             Console.WriteLine(UsageText);
             Console.WriteLine("Tasks Available:\n");
 
-            foreach (var task in TaskLibrary.AllTasks.OrderBy(t=> t.Name))
+            foreach (var task in TaskLibrary.AllTasks.OrderBy(t => t.TaskAlias(), StringComparer.OrdinalIgnoreCase))
             {
                 if (!task.NoHelp())
                 {
