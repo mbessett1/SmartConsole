@@ -1,7 +1,7 @@
 name: Pack and publish NuGet
 
 # Every push to master and every PR builds and packs the library (no publish).
-# Pushing a tag like v3.2.1 packs that version and publishes it to nuget.org.
+# Pushing a tag like v3.2.0 tests, packs that version and publishes it to nuget.org.
 # "Run workflow" in the Actions tab can also publish the csproj version on demand.
 on:
   push:
@@ -28,7 +28,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # Tag v3.2.1 -> package version 3.2.1. Otherwise the <Version> in the csproj wins.
+      # Gate the package on the same checks as build.yml (added with the 3.2.0 work).
+      # Skipped automatically on a branch that doesn't have the test project yet.
+      - name: Test
+        if: hashFiles('SmartConsole.Tests/SmartConsole.Tests.csproj') != ''
+        run: dotnet test SmartConsole.Tests/SmartConsole.Tests.csproj -c Release
+
+      - name: Drop-in compatibility with published 3.1.0
+        if: hashFiles('compat/check.sh') != ''
+        run: bash ./compat/check.sh 3.1.0
+
+      # Tag v3.2.0 -> package version 3.2.0. Otherwise the <Version> in the csproj wins.
       - name: Work out package version
         id: version
         shell: bash
