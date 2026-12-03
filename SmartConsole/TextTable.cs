@@ -94,7 +94,7 @@ namespace Bessett.SmartConsole.Text
             return sb.ToString();
         }
 
-        public IEnumerable<string> RenderRowsOrig(IEnumerable<string[]> rows, bool includeHeaders = true)
+        internal IEnumerable<string> RenderRowsOrig(IEnumerable<string[]> rows, bool includeHeaders = true)
         {
             if (includeHeaders)
                 yield return HeaderText(includeHeaders);
@@ -281,7 +281,7 @@ namespace Bessett.SmartConsole.Text
             }
         }
 
-        public IEnumerable<string> RenderRowsOrig(IEnumerable<object> rows, bool includeHeaders = true)
+        internal IEnumerable<string> RenderRowsOrig(IEnumerable<object> rows, bool includeHeaders = true)
         {
             Type rowType = null;
             PropertyInfo[] rowTypeProperties = null;
