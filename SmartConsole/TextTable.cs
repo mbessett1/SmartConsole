@@ -30,6 +30,13 @@ namespace Bessett.SmartConsole.Text
 
         List<TextColumn> _columns = new List<TextColumn>();
 
+        /// <summary>
+        /// When true, values longer than their column wrap onto extra lines in every column.
+        /// When false (the default, as in 3.x), they are truncated unless the column's own
+        /// <see cref="TextColumn.UseWordwrap"/> is set.
+        /// </summary>
+        public bool UseWordwrap { get; set; }
+
         public TextTable AddColumn(TextColumn columnDef)
         {
             _columns.Add(columnDef);
@@ -51,7 +58,15 @@ namespace Bessett.SmartConsole.Text
           
         }
 
-        public string Render(IEnumerable<string[]> rows, bool includeHeaders = true, int maxColumnWidth = 15, params string[] headers)
+        /// <summary>
+        /// 3.x signature, kept so assemblies compiled against 3.x keep working.
+        /// </summary>
+        public string Render(IEnumerable<string[]> rows, bool includeHeaders = true)
+        {
+            return Render(rows, includeHeaders, 15);
+        }
+
+        public string Render(IEnumerable<string[]> rows, bool includeHeaders, int maxColumnWidth, params string[] headers)
         {
             var sb = new StringBuilder();
 
@@ -105,7 +120,7 @@ namespace Bessett.SmartConsole.Text
                         AddColumn("Column " + colIndex, row[colIndex]?.Length ?? 0);
 
                     int columnWidth = _columns[colIndex].Width;  // Retrieve the width from the column definition
-                    var lines = SplitIntoLines(row[colIndex], columnWidth);
+                    var lines = CellLines(row[colIndex], _columns[colIndex]);
                     allColumnLines.Add(lines);
                     maxLinesPerRow = Math.Max(maxLinesPerRow, lines.Count);
                 }
@@ -128,6 +143,16 @@ namespace Bessett.SmartConsole.Text
                     yield return lineToRender.ToString();
                 }
             }
+        }
+
+        private List<string> CellLines(string text, TextColumn column)
+        {
+            if (UseWordwrap || column.UseWordwrap)
+                return SplitIntoLines(text, column.Width);
+
+            // 3.x behavior: a single line, truncated to the column width
+            text = text ?? "";
+            return new List<string> { (column.Width > 0 && text.Length > column.Width) ? text.Substring(0, column.Width) : text };
         }
 
         private List<string> SplitIntoLines(string text, int maxWidth)
@@ -206,6 +231,10 @@ namespace Bessett.SmartConsole.Text
                 }
             }
 
+            // as in 3.x, an empty object list renders nothing (not even headers)
+            if (first == null)
+                yield break;
+
             if (includeHeaders)
                 yield return HeaderText(includeHeaders);
 
@@ -213,15 +242,20 @@ namespace Bessett.SmartConsole.Text
             {
                 List<List<string>> allColumnLines = new List<List<string>>();
                 int maxLinesPerRow = 0;
+                var rowProperties = row?.GetType().GetProperties();
 
                 // Process each property in the row object for overflow
                 for (int colIndex = 0; colIndex < _columns.Count; colIndex++)
                 {
                     var column = _columns[colIndex];
-                    var propertyValue = row?.GetType().GetProperty(column.PropertyName ?? column.Header)?.GetValue(row, null)?.ToString() ?? "";
+                    // map by property name; if no property has that name, fall back to the
+                    // property in the same position, which is how 3.x mapped columns
+                    var property = row?.GetType().GetProperty(column.PropertyName ?? column.Header ?? "")
+                        ?? (rowProperties != null && colIndex < rowProperties.Length ? rowProperties[colIndex] : null);
+                    var propertyValue = property?.GetValue(row, null)?.ToString() ?? "";
 
                     int columnWidth = column.Width;
-                    var lines = SplitIntoLines(propertyValue, columnWidth);
+                    var lines = CellLines(propertyValue, column);
                     allColumnLines.Add(lines);
                     maxLinesPerRow = Math.Max(maxLinesPerRow, lines.Count);
                 }
@@ -602,7 +636,7 @@ namespace Bessett.SmartConsole.Text
         public static string RenderAsTextTable(this IEnumerable<string[]> list, int MaxColWidth = 15, params string[] headers)
         //where T : class, IConvertible
         {
-            var table = new TextTable();
+            var table = new TextTable() { UseWordwrap = true };
             table.GenColumns(list, MaxColWidth, headers);
             return table.Render(list);
         }

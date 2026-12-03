@@ -24,7 +24,7 @@ namespace SmartConsole.Test.Net7
         override public TaskResult StartTask()
         {
 
-            var table = new TextTable()
+            var table = new TextTable() { UseWordwrap = true }
                 .AddColumn("Name", 22, AlignmentType.Center)
                 .AddColumn("Age", 5, AlignmentType.Center)
                 .AddColumn("City", 20, AlignmentType.Center)

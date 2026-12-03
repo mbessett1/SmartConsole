@@ -191,23 +191,17 @@ namespace Bessett.SmartConsole
         /// <returns></returns>
         public virtual TaskResult StartTask()
         {
-            try
-            {
-                // if we get here, this method was not overridden, so call Start() and
-                // hope for the best :)
+            // if we get here, this method was not overridden, so call Start() and
+            // hope for the best :)
+            // As in 3.x, exceptions propagate to the caller, same as from a StartTask() override.
 #pragma warning disable CS0618 // Type or member is obsolete
-                Start();
+            Start();
 #pragma warning restore CS0618 // Type or member is obsolete
-                return new TaskResult()
-                {
-                    IsSuccessful = true,
-                    Message = "Please use the StartTask override."
-                };
-            }
-            catch (Exception ex)
+            return new TaskResult()
             {
-                return TaskResult.Exception(ex);
-            }
+                IsSuccessful = true,
+                Message = ""  // 3.x behavior; the [Obsolete] attribute on Start() is the nudge
+            };
         }
 
         /// <summary>
